@@ -36,6 +36,19 @@ function databaseAfterBootstrap(string $project, array $forced): Process
     return $process;
 }
 
+it('still sets the test database when the database server is unreachable', function (): void {
+    $process = databaseAfterBootstrap($this->project, [
+        'DB_CONNECTION' => 'mysql',
+        'DB_DATABASE' => 'testing',
+        'DB_HOST' => 'unreachable.invalid',
+        'DB_USERNAME' => 'lagoon',
+        'DB_PASSWORD' => 'lagoon',
+    ]);
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+        ->and($process->getOutput())->toBe('testing');
+});
+
 it('leaves an in-memory sqlite test database alone', function (): void {
     $process = databaseAfterBootstrap($this->project, ['DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => ':memory:']);
 

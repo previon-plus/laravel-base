@@ -29,10 +29,15 @@ try {
 $_ENV['DB_DATABASE'] = $_SERVER['DB_DATABASE'] = $database;
 putenv("DB_DATABASE={$database}");
 
-TestDatabaseName::createIfMissing(
-    $database,
-    $_ENV['DB_HOST'],
-    (int) (getenv('DB_PORT') ?: 3306),
-    $_ENV['DB_USERNAME'],
-    $_ENV['DB_PASSWORD'],
-);
+// A run without a database server, such as a pipeline step whose tests never query one,
+// goes on; a test that does query it fails with Laravel's own connection error.
+try {
+    TestDatabaseName::createIfMissing(
+        $database,
+        $_ENV['DB_HOST'],
+        (int) (getenv('DB_PORT') ?: 3306),
+        $_ENV['DB_USERNAME'],
+        $_ENV['DB_PASSWORD'],
+    );
+} catch (PDOException) {
+}
