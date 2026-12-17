@@ -1,0 +1,6 @@
+npx lint-staged
+
+php_files=$(git diff --cached --name-only --diff-filter=ACM -- '*.php')
+if [ -n "$php_files" ]; then
+  php scripts/check-comment-smell.php --warn-existing $php_files
+fi

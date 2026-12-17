@@ -22,6 +22,32 @@ it('writes every shared file into the project', function (): void {
     }
 });
 
+it('writes the commit hooks and their rules', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+
+    foreach (['.husky/pre-commit', '.husky/commit-msg', 'commitlint.config.js'] as $file) {
+        expect(file_get_contents($this->project.'/'.$file))->toBe(file_get_contents(dirname(__DIR__).'/templates/'.$file));
+    }
+});
+
+it('writes a missing hook executable like the projects track it', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+
+    expect(fileperms($this->project.'/.husky/pre-commit') & 0777)->toBe(0755)
+        ->and(fileperms($this->project.'/.husky/commit-msg') & 0777)->toBe(0755);
+});
+
+it('leaves an executable hook executable when it rewrites it', function (): void {
+    File::ensureDirectoryExists($this->project.'/.husky');
+    file_put_contents($this->project.'/.husky/pre-commit', "npx lint-staged\n");
+    chmod($this->project.'/.husky/pre-commit', 0755);
+
+    $this->artisan('previon:base')->assertSuccessful();
+
+    expect(file_get_contents($this->project.'/.husky/pre-commit'))->toBe(file_get_contents(dirname(__DIR__).'/templates/.husky/pre-commit'))
+        ->and(is_executable($this->project.'/.husky/pre-commit'))->toBeTrue();
+});
+
 it('names only the files it changed when writing', function (): void {
     $this->artisan('previon:base')->assertSuccessful();
     file_put_contents($this->project.'/lagoon/nginx-laravel.conf', "# changed by hand\n", FILE_APPEND);

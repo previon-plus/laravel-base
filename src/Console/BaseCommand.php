@@ -32,6 +32,11 @@ class BaseCommand extends Command
 
             File::ensureDirectoryExists(dirname($target));
             File::copy($template->getPathname(), $target);
+
+            // Composer may unpack the package without file modes, and the projects track their hooks as 755.
+            if (str_starts_with($template->getRelativePathname(), '.husky/')) {
+                chmod($target, 0755);
+            }
         }
 
         if ($written === []) {
