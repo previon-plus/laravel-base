@@ -60,6 +60,13 @@ Files `previon:base` writes, relative to the project root:
 | `lagoon/php-overrides.ini` | Keeps arguments, and with them personal data, out of stack traces in logs and Sentry, and holds the upload limits nginx allows. |
 | `scripts/check-comment-smell.php` | The pre-commit check for comments that restate the code. Lets a docblock with prose and `@param` tags and stacked PHP attributes through. |
 | `tests/bootstrap.php` | Mirrors the forced test values into `$_SERVER`. On MySQL and MariaDB it resolves the test database per worktree through `TestDatabaseName` and creates it when missing; SQLite stays untouched. |
+| `.husky/pre-commit` | Runs lint-staged and the comment check on the staged PHP files. Written as 755, like the projects track their hooks. |
+| `.husky/commit-msg` | Checks the commit message against `commitlint.config.js`. Written as 755. |
+| `commitlint.config.js` | The commit message rules: conventional type, scope format, lowercase subject, no dashes as punctuation, no body beyond a breaking change or issue footer. |
+| `pint.json` | Laravel's preset with strict types and no parentheses around `new` expressions without arguments. |
+| `.editorconfig`, `.prettierrc` | Indentation, line endings and the Blade and Tailwind formatting. |
+| `.gitattributes` | LF line endings and the diff drivers per file type. |
+| `.npmrc` | Runs no install scripts of npm packages and audits on install. |
 
 `--check` also expects `PHP_OPCACHE_REVALIDATE_FREQ: 0` in the environment block of `compose.yml` that the cli and php services share. `opcache-overrides.ini` reads it, so an edited file takes effect on the next request locally, while Lagoon, which never reads compose, keeps PHP's 2 seconds.
 
