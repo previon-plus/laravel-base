@@ -41,34 +41,104 @@ class BaseCommand extends Command
 
     private function check(): int
     {
-        $drifted = collect($this->templates())
-            ->reject(fn (SplFileInfo $template): bool => $this->matches($template))
-            ->map(fn (SplFileInfo $template): string => $template->getRelativePathname());
+        $drifted = $this->driftedTemplates();
 
-        $unknownExclusions = $this->unknownExclusions();
-        $compose = $this->composeWithoutRevalidation();
+        if ($drifted !== []) {
+            $this->listFiles('These files differ from previon/laravel-base. Run php artisan previon:base, or change them in the package:', $drifted, error: true);
+        }
 
-        if ($drifted->isEmpty() && $unknownExclusions === [] && $compose === null) {
+        $result = $this->reportSetupProblems('To do by hand:');
+
+        if ($drifted === [] && $result === self::SUCCESS) {
             $this->info('The shared files match previon/laravel-base.');
+        }
 
+        return $drifted === [] ? $result : self::FAILURE;
+    }
+
+    /**
+     * @param  list<SplFileInfo>  $templates
+     */
+    private function listFiles(string $heading, array $templates, bool $error = false): void
+    {
+        $error ? $this->error($heading) : $this->info($heading);
+
+        foreach ($templates as $template) {
+            $this->line("  {$template->getRelativePathname()}");
+        }
+    }
+
+    private function reportSetupProblems(string $heading): int
+    {
+        $problems = $this->setupProblems();
+
+        if ($problems === []) {
             return self::SUCCESS;
         }
 
-        if ($drifted->isNotEmpty()) {
-            $this->error('These files differ from previon/laravel-base. Run php artisan previon:base, or change them in the package:');
-            $drifted->each(fn (string $file) => $this->line("  {$file}"));
-        }
+        $this->error($heading);
 
-        if ($unknownExclusions !== []) {
-            $this->error('composer.json excludes files previon/laravel-base does not ship:');
-            collect($unknownExclusions)->each(fn (string $file) => $this->line("  {$file}"));
-        }
-
-        if ($compose !== null) {
-            $this->error($compose);
+        foreach ($problems as $problem) {
+            $this->line("  {$problem}");
         }
 
         return self::FAILURE;
+    }
+
+    /**
+     * @return list<SplFileInfo>
+     */
+    private function driftedTemplates(): array
+    {
+        return array_values(array_filter($this->templates(), fn (SplFileInfo $template): bool => ! $this->matches($template)));
+    }
+
+    /**
+     * What previon:base cannot write itself, because the file belongs to the project.
+     *
+     * @return list<string>
+     */
+    private function setupProblems(): array
+    {
+        $problems = array_map(
+            fn (string $file): string => "composer.json excludes {$file}, which previon/laravel-base does not ship.",
+            $this->unknownExclusions(),
+        );
+
+        foreach ($this->lagoonFilesInNoImage() as $file) {
+            $problems[] = "{$file} is in no image: copy it in one of the lagoon/*.dockerfile files.";
+        }
+
+        if (is_file(base_path('docker-compose.yml'))) {
+            $problems[] = 'Rename docker-compose.yml to compose.yml, the name Compose has used since v2.';
+        }
+
+        if ($this->composeLacksRevalidation()) {
+            $problems[] = 'compose.yml: set PHP_OPCACHE_REVALIDATE_FREQ: 0 in the environment the cli and php services share.';
+        }
+
+        return $problems;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function lagoonFilesInNoImage(): array
+    {
+        $dockerfiles = File::glob(base_path('lagoon/*.dockerfile'));
+
+        if ($dockerfiles === []) {
+            return [];
+        }
+
+        $copies = implode("\n", array_map(File::get(...), $dockerfiles));
+
+        return collect($this->templates())
+            ->map(fn (SplFileInfo $template): string => $template->getRelativePathname())
+            ->filter(fn (string $file): bool => str_starts_with($file, 'lagoon/'))
+            ->reject(fn (string $file): bool => preg_match('/^\s*COPY\s+(--\S+\s+)*'.preg_quote($file, '/').'\s/m', $copies) === 1)
+            ->values()
+            ->all();
     }
 
     /**
@@ -77,15 +147,12 @@ class BaseCommand extends Command
      * x-environment block every service merges, and Symfony's YAML parser cannot read that anchor style, so the
      * line is matched as text.
      */
-    private function composeWithoutRevalidation(): ?string
+    private function composeLacksRevalidation(): bool
     {
         $compose = base_path('compose.yml');
 
-        if (! is_file($compose) || preg_match('/^\s+PHP_OPCACHE_REVALIDATE_FREQ:\s*["\']?0["\']?\s*$/m', (string) file_get_contents($compose)) === 1) {
-            return null;
-        }
-
-        return 'compose.yml: set PHP_OPCACHE_REVALIDATE_FREQ: 0 in the environment the cli and php services share.';
+        return is_file($compose)
+            && preg_match('/^\s+PHP_OPCACHE_REVALIDATE_FREQ:\s*["\']?0["\']?\s*$/m', (string) file_get_contents($compose)) !== 1;
     }
 
     private function matches(SplFileInfo $template): bool

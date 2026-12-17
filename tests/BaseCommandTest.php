@@ -80,6 +80,29 @@ it('fails the check when composer.json excludes a file the package does not ship
         ->assertFailed();
 });
 
+function writeDockerfile(string $project, array $copied): void
+{
+    $lines = array_map(fn (string $file): string => "COPY {$file} /somewhere/".basename($file), $copied);
+
+    file_put_contents($project.'/lagoon/php.dockerfile', "FROM uselagoon/php-8.5-fpm\n".implode("\n", $lines)."\n");
+}
+
+it('fails the check for a shared lagoon file no dockerfile copies into an image', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    writeDockerfile($this->project, ['lagoon/01-entry-point-setup-laravel.sh', 'lagoon/nginx-laravel.conf', 'lagoon/opcache-overrides.ini']);
+
+    $this->artisan('previon:base', ['--check' => true])
+        ->expectsOutputToContain('lagoon/php-overrides.ini')
+        ->assertFailed();
+});
+
+it('passes the check when the dockerfiles copy every shared lagoon file', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    writeDockerfile($this->project, ['lagoon/01-entry-point-setup-laravel.sh', 'lagoon/nginx-laravel.conf', 'lagoon/opcache-overrides.ini', 'lagoon/php-overrides.ini']);
+
+    $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
+});
+
 function writeCompose(string $project, string $environment): void
 {
     file_put_contents($project.'/compose.yml', <<<YAML
@@ -105,6 +128,16 @@ it('passes the check when compose revalidates every php file locally', function 
     writeCompose($this->project, '    PHP_OPCACHE_REVALIDATE_FREQ: 0');
 
     $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
+});
+
+it('fails the check while the compose file still has the old docker-compose.yml name', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    writeCompose($this->project, '    PHP_OPCACHE_REVALIDATE_FREQ: 0');
+    rename($this->project.'/compose.yml', $this->project.'/docker-compose.yml');
+
+    $this->artisan('previon:base', ['--check' => true])
+        ->expectsOutputToContain('Rename docker-compose.yml to compose.yml')
+        ->assertFailed();
 });
 
 it('fails the check while compose leaves php to cache files for seconds locally', function (): void {
