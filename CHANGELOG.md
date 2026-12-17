@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 (2026-12-17)
+
+- `tests/bootstrap.php` no longer stops the run when the database server is unreachable. Tests that query it fail with Laravel's connection error.
+
 ## 0.2.0 (2026-12-17)
 
 - Supports PHP 8.3 and Laravel 12.
