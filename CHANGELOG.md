@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (2026-12-17)
+
+- Supports PHP 8.3 and Laravel 12.
+- `extra.previon-base.except` in a project's `composer.json` leaves shared files out of writing and checking.
+- `tests/bootstrap.php` leaves SQLite test databases alone.
+- `previon:base` writes only the files that differ, names them, and lists what is left to do by hand. It exits 1 while anything is.
+- `--check` also fails for a shared `lagoon/` file that no dockerfile copies, for a `docker-compose.yml`, and for an exclusion of a file the package does not ship.
+- The upload limits are defaults that `PHP_UPLOAD_MAX_FILESIZE`, `PHP_MAX_FILE_UPLOADS`, `PHP_POST_MAX_SIZE` and `NGINX_CLIENT_MAX_BODY_SIZE` override.
+
 ## 0.1.0 (2026-12-17)
 
 - `php artisan previon:base` writes the shared files into a project, `--check` lists every one that differs or is missing and exits 1.
