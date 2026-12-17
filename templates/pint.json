@@ -1,0 +1,9 @@
+{
+    "preset": "laravel",
+    "rules": {
+        "declare_strict_types": true,
+        "new_expression_parentheses": {
+            "use_parentheses": false
+        }
+    }
+}

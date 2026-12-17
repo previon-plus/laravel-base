@@ -30,6 +30,14 @@ it('writes the commit hooks and their rules', function (): void {
     }
 });
 
+it('writes the editor and formatter settings', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+
+    foreach (['.editorconfig', '.prettierrc', '.gitattributes', '.npmrc', 'pint.json'] as $file) {
+        expect(file_get_contents($this->project.'/'.$file))->toBe(file_get_contents(dirname(__DIR__).'/templates/'.$file));
+    }
+});
+
 it('writes a missing hook executable like the projects track it', function (): void {
     $this->artisan('previon:base')->assertSuccessful();
 
