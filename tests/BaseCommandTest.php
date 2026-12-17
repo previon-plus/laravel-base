@@ -45,6 +45,41 @@ it('leaves the project alone while checking', function (): void {
     expect(File::allFiles($this->project))->toBeEmpty();
 });
 
+function excludeInComposer(string $project, array $files): void
+{
+    file_put_contents($project.'/composer.json', json_encode([
+        'name' => 'example/project',
+        'extra' => ['previon-base' => ['except' => $files]],
+    ]));
+}
+
+it('passes the check without the files the project excludes in composer.json', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    unlink($this->project.'/tests/bootstrap.php');
+    excludeInComposer($this->project, ['tests/bootstrap.php']);
+
+    $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
+});
+
+it('keeps a file the project excludes when writing the shared files', function (): void {
+    File::ensureDirectoryExists($this->project.'/lagoon');
+    file_put_contents($this->project.'/lagoon/php-overrides.ini', "; own limits\n");
+    excludeInComposer($this->project, ['lagoon/php-overrides.ini']);
+
+    $this->artisan('previon:base')->assertSuccessful();
+
+    expect(file_get_contents($this->project.'/lagoon/php-overrides.ini'))->toBe("; own limits\n");
+});
+
+it('fails the check when composer.json excludes a file the package does not ship', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    excludeInComposer($this->project, ['lagoon/php-override.ini']);
+
+    $this->artisan('previon:base', ['--check' => true])
+        ->expectsOutputToContain('lagoon/php-override.ini')
+        ->assertFailed();
+});
+
 function writeCompose(string $project, string $environment): void
 {
     file_put_contents($project.'/compose.yml', <<<YAML

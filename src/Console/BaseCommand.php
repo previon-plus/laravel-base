@@ -45,9 +45,10 @@ class BaseCommand extends Command
             ->reject(fn (SplFileInfo $template): bool => $this->matches($template))
             ->map(fn (SplFileInfo $template): string => $template->getRelativePathname());
 
+        $unknownExclusions = $this->unknownExclusions();
         $compose = $this->composeWithoutRevalidation();
 
-        if ($drifted->isEmpty() && $compose === null) {
+        if ($drifted->isEmpty() && $unknownExclusions === [] && $compose === null) {
             $this->info('The shared files match previon/laravel-base.');
 
             return self::SUCCESS;
@@ -56,6 +57,11 @@ class BaseCommand extends Command
         if ($drifted->isNotEmpty()) {
             $this->error('These files differ from previon/laravel-base. Run php artisan previon:base, or change them in the package:');
             $drifted->each(fn (string $file) => $this->line("  {$file}"));
+        }
+
+        if ($unknownExclusions !== []) {
+            $this->error('composer.json excludes files previon/laravel-base does not ship:');
+            collect($unknownExclusions)->each(fn (string $file) => $this->line("  {$file}"));
         }
 
         if ($compose !== null) {
@@ -90,9 +96,50 @@ class BaseCommand extends Command
     }
 
     /**
+     * A misspelled exclusion would otherwise leave the file it meant unexcluded, or exclude nothing without a word.
+     *
+     * @return list<string>
+     */
+    private function unknownExclusions(): array
+    {
+        $shipped = array_map(fn (SplFileInfo $template): string => $template->getRelativePathname(), $this->allTemplates());
+
+        return array_values(array_diff($this->exclusions(), $shipped));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function exclusions(): array
+    {
+        $composer = base_path('composer.json');
+
+        if (! is_file($composer)) {
+            return [];
+        }
+
+        $except = json_decode((string) file_get_contents($composer), true)['extra']['previon-base']['except'] ?? [];
+
+        return is_array($except) ? array_values(array_filter($except, is_string(...))) : [];
+    }
+
+    /**
      * @return list<SplFileInfo>
      */
     private function templates(): array
+    {
+        $exclusions = $this->exclusions();
+
+        return array_values(array_filter(
+            $this->allTemplates(),
+            fn (SplFileInfo $template): bool => ! in_array($template->getRelativePathname(), $exclusions, true),
+        ));
+    }
+
+    /**
+     * @return list<SplFileInfo>
+     */
+    private function allTemplates(): array
     {
         return array_values(File::allFiles(dirname(__DIR__, 2).'/templates', hidden: true));
     }
