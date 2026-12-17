@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Support\Facades\File;
+
+beforeEach(function (): void {
+    $this->project = sys_get_temp_dir().'/previon-base-'.uniqid();
+    File::makeDirectory($this->project);
+    $this->app->setBasePath($this->project);
+});
+
+afterEach(function (): void {
+    File::deleteDirectory($this->project);
+});
+
+it('writes every shared file into the project', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+
+    foreach (['lagoon/nginx-laravel.conf', 'lagoon/01-entry-point-setup-laravel.sh', 'scripts/check-comment-smell.php', 'tests/bootstrap.php'] as $file) {
+        expect(file_get_contents($this->project.'/'.$file))->toBe(file_get_contents(dirname(__DIR__).'/templates/'.$file));
+    }
+});
+
+it('passes the check while the project holds the shared files unchanged', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+
+    $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
+});
+
+it('fails the check and names every file that drifted or is missing', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    file_put_contents($this->project.'/lagoon/nginx-laravel.conf', "# changed by hand\n", FILE_APPEND);
+    unlink($this->project.'/scripts/check-comment-smell.php');
+
+    $this->artisan('previon:base', ['--check' => true])
+        ->expectsOutputToContain('lagoon/nginx-laravel.conf')
+        ->expectsOutputToContain('scripts/check-comment-smell.php')
+        ->assertFailed();
+});
+
+it('leaves the project alone while checking', function (): void {
+    $this->artisan('previon:base', ['--check' => true])->assertFailed();
+
+    expect(File::allFiles($this->project))->toBeEmpty();
+});
+
+function writeCompose(string $project, string $environment): void
+{
+    file_put_contents($project.'/compose.yml', <<<YAML
+        x-environment:
+            &default-environment
+            LAGOON_PROJECT: example
+        {$environment}
+        services:
+            cli:
+                environment:
+                    <<: *default-environment
+            php:
+                environment:
+                    <<: *default-environment
+            nginx:
+                environment:
+                    <<: *default-environment
+        YAML);
+}
+
+it('passes the check when compose revalidates every php file locally', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    writeCompose($this->project, '    PHP_OPCACHE_REVALIDATE_FREQ: 0');
+
+    $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
+});
+
+it('fails the check while compose leaves php to cache files for seconds locally', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    writeCompose($this->project, '');
+
+    $this->artisan('previon:base', ['--check' => true])
+        ->expectsOutputToContain('compose.yml: set PHP_OPCACHE_REVALIDATE_FREQ: 0')
+        ->assertFailed();
+});
