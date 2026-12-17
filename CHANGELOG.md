@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (2026-12-17)
+
+- Shared files: the git hooks `.husky/pre-commit` and `.husky/commit-msg`, `commitlint.config.js`, `pint.json`, `.editorconfig`, `.prettierrc`, `.gitattributes` and `.npmrc`.
+- `previon:base` writes the git hooks as 755, also where a project lacks them.
+- `pint.json` drops the parentheses around `new` expressions without arguments, so adopting it reformats a project once.
+
 ## 0.2.1 (2026-12-17)
 
 - `tests/bootstrap.php` no longer stops the run when the database server is unreachable. Tests that query it fail with Laravel's connection error.
