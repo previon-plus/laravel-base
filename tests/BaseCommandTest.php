@@ -22,6 +22,25 @@ it('writes every shared file into the project', function (): void {
     }
 });
 
+it('names only the files it changed when writing', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    file_put_contents($this->project.'/lagoon/nginx-laravel.conf', "# changed by hand\n", FILE_APPEND);
+
+    $this->artisan('previon:base')
+        ->expectsOutputToContain('lagoon/nginx-laravel.conf')
+        ->doesntExpectOutputToContain('lagoon/php-overrides.ini')
+        ->assertSuccessful();
+});
+
+it('lists what it cannot fix itself after writing', function (): void {
+    writeCompose($this->project, '');
+    rename($this->project.'/compose.yml', $this->project.'/docker-compose.yml');
+
+    $this->artisan('previon:base')
+        ->expectsOutputToContain('Rename docker-compose.yml to compose.yml')
+        ->assertFailed();
+});
+
 it('passes the check while the project holds the shared files unchanged', function (): void {
     $this->artisan('previon:base')->assertSuccessful();
 

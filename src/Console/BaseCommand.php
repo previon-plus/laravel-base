@@ -25,18 +25,22 @@ class BaseCommand extends Command
 
     private function write(): int
     {
-        foreach ($this->templates() as $template) {
+        $written = $this->driftedTemplates();
+
+        foreach ($written as $template) {
             $target = base_path($template->getRelativePathname());
 
             File::ensureDirectoryExists(dirname($target));
             File::copy($template->getPathname(), $target);
-
-            $this->line("  {$template->getRelativePathname()}");
         }
 
-        $this->info('Shared files written.');
+        if ($written === []) {
+            $this->info('The shared files already match previon/laravel-base.');
+        } else {
+            $this->listFiles('Written:', $written);
+        }
 
-        return self::SUCCESS;
+        return $this->reportSetupProblems('Still to do by hand:');
     }
 
     private function check(): int
