@@ -13,6 +13,11 @@ foreach ($_ENV as $key => $value) {
 
 require __DIR__.'/../vendor/autoload.php';
 
+// SQLite gives every run its own database already.
+if (! in_array($_ENV['DB_CONNECTION'] ?? null, ['mysql', 'mariadb'], true)) {
+    return;
+}
+
 // phpunit.xml forces "testing", which every concurrent session would share.
 try {
     $database = TestDatabaseName::resolve(getenv('TEST_DB_DATABASE') ?: null, dirname(__DIR__));
