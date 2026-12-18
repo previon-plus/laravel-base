@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1 (2026-12-18)
+
+- Projects whose `composer.json` allows PHP below 8.4 get a `pint.json` that keeps the parentheses around `new` before a member access, since the shorter form does not parse on PHP 8.3.
+- Shared worker files for projects with a `horizon` or `scheduler` service: `lagoon/horizon.dockerfile`, `lagoon/scheduler.dockerfile`, `lagoon/worker-php.ini` and `lagoon/wait-for-valkey.sh`. The workers start once Valkey answers, at most after `VALKEY_WAIT_SECONDS` (60).
+- `previon:base` lists missing `@commitlint/cli` and `@commitlint/config-conventional` in `package.json` as a step to do by hand.
+- The README notes that the git hooks are only active after `npx husky`, since `.npmrc` skips install scripts.
+
 ## 0.3.0 (2026-12-17)
 
 - Shared files: the git hooks `.husky/pre-commit` and `.husky/commit-msg`, `commitlint.config.js`, `pint.json`, `.editorconfig`, `.prettierrc`, `.gitattributes` and `.npmrc`.
