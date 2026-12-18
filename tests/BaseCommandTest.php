@@ -266,3 +266,32 @@ it('passes the check when the shared worker images copy their php.ini', function
     $this->artisan('previon:base')->assertSuccessful();
     $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
 });
+
+function writePackageJson(string $project, array $devDependencies): void
+{
+    file_put_contents($project.'/package.json', json_encode(['private' => true, 'devDependencies' => $devDependencies]));
+}
+
+it('fails the check while package.json lacks the commitlint packages the commit-msg hook runs', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    writePackageJson($this->project, ['husky' => '^9.1.7', '@commitlint/cli' => '^21.2.3']);
+
+    $this->artisan('previon:base', ['--check' => true])
+        ->expectsOutputToContain('@commitlint/config-conventional')
+        ->assertFailed();
+});
+
+it('passes the check when package.json has the commitlint packages', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    writePackageJson($this->project, ['husky' => '^9.1.7', '@commitlint/cli' => '^21.2.3', '@commitlint/config-conventional' => '^21.2.3']);
+
+    $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
+});
+
+it('leaves the commitlint packages to a project that keeps its own commit-msg hook', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+    excludeInComposer($this->project, ['.husky/commit-msg']);
+    writePackageJson($this->project, ['husky' => '^9.1.7']);
+
+    $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
+});

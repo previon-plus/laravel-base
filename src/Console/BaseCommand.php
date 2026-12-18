@@ -132,6 +132,12 @@ class BaseCommand extends Command
             $problems[] = 'Rename docker-compose.yml to compose.yml, the name Compose has used since v2.';
         }
 
+        $missingCommitlint = $this->missingCommitlintPackages();
+
+        if ($missingCommitlint !== []) {
+            $problems[] = 'package.json: add '.implode(' and ', $missingCommitlint).' to devDependencies, which .husky/commit-msg runs.';
+        }
+
         if ($this->composeLacksRevalidation()) {
             $problems[] = 'compose.yml: set PHP_OPCACHE_REVALIDATE_FREQ: 0 in the environment the cli and php services share.';
         }
@@ -152,8 +158,7 @@ class BaseCommand extends Command
 
         $copies = implode("\n", array_map(File::get(...), $dockerfiles));
 
-        return collect($this->templates())
-            ->map(fn (SplFileInfo $template): string => $template->getRelativePathname())
+        return collect($this->templatePaths())
             ->filter(fn (string $file): bool => str_starts_with($file, 'lagoon/'))
             // A dockerfile is no file to copy, and the wait script runs from the source the cli image copies to /app.
             ->reject(fn (string $file): bool => str_ends_with($file, '.dockerfile') || $file === 'lagoon/wait-for-valkey.sh')
@@ -174,6 +179,24 @@ class BaseCommand extends Command
 
         return is_file($compose)
             && preg_match('/^\s+PHP_OPCACHE_REVALIDATE_FREQ:\s*["\']?0["\']?\s*$/m', (string) file_get_contents($compose)) !== 1;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function missingCommitlintPackages(): array
+    {
+        $package = base_path('package.json');
+        if (! in_array('.husky/commit-msg', $this->templatePaths(), true) || ! is_file($package)) {
+            return [];
+        }
+
+        $devDependencies = json_decode((string) file_get_contents($package), true)['devDependencies'] ?? [];
+
+        return array_values(array_filter(
+            ['@commitlint/cli', '@commitlint/config-conventional'],
+            fn (string $name): bool => ! is_array($devDependencies) || ! array_key_exists($name, $devDependencies),
+        ));
     }
 
     private function matches(SplFileInfo $template): bool
@@ -224,6 +247,14 @@ class BaseCommand extends Command
             fn (SplFileInfo $template): bool => ! in_array($template->getRelativePathname(), $exclusions, true)
                 && $this->isNeeded($template->getRelativePathname(), $services),
         ));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function templatePaths(): array
+    {
+        return array_map(fn (SplFileInfo $template): string => $template->getRelativePathname(), $this->templates());
     }
 
     /**
