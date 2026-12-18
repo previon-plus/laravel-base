@@ -33,7 +33,7 @@ it('writes the commit hooks and their rules', function (): void {
 it('writes the editor and formatter settings', function (): void {
     $this->artisan('previon:base')->assertSuccessful();
 
-    foreach (['.editorconfig', '.prettierrc', '.gitattributes', '.npmrc', 'pint.json'] as $file) {
+    foreach (['.editorconfig', '.prettierrc', '.gitattributes', '.npmrc'] as $file) {
         expect(file_get_contents($this->project.'/'.$file))->toBe(file_get_contents(dirname(__DIR__).'/templates/'.$file));
     }
 });
@@ -294,4 +294,47 @@ it('leaves the commitlint packages to a project that keeps its own commit-msg ho
     writePackageJson($this->project, ['husky' => '^9.1.7']);
 
     $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
+});
+
+function requirePhp(string $project, string $constraint): void
+{
+    file_put_contents($project.'/composer.json', json_encode(['name' => 'example/project', 'require' => ['php' => $constraint]]));
+}
+
+function pintRules(string $project): array
+{
+    return json_decode(file_get_contents($project.'/pint.json'), true)['rules'];
+}
+
+it('keeps the parentheses after new in pint.json for a project that still allows php below 8.4', function (string $constraint): void {
+    requirePhp($this->project, $constraint);
+
+    $this->artisan('previon:base')->assertSuccessful();
+
+    expect(pintRules($this->project))->toHaveKey('declare_strict_types')
+        ->not->toHaveKey('new_expression_parentheses');
+})->with(['^8.3', '^8.2|^8.3|^8.4', '>=8.3 <9.0']);
+
+it('drops the parentheses after new in pint.json for a project on php 8.4 or later', function (string $constraint): void {
+    requirePhp($this->project, $constraint);
+
+    $this->artisan('previon:base')->assertSuccessful();
+
+    expect(pintRules($this->project))->toHaveKey('new_expression_parentheses');
+})->with(['^8.4', '^8.5', '~8.5.0']);
+
+it('keeps the parentheses after new in pint.json for a project with no php constraint', function (): void {
+    $this->artisan('previon:base')->assertSuccessful();
+
+    expect(pintRules($this->project))->not->toHaveKey('new_expression_parentheses');
+});
+
+it('fails the check for a project on php 8.3 whose pint.json drops the parentheses after new', function (): void {
+    requirePhp($this->project, '^8.5');
+    $this->artisan('previon:base')->assertSuccessful();
+    requirePhp($this->project, '^8.3');
+
+    $this->artisan('previon:base', ['--check' => true])
+        ->expectsOutputToContain('pint.json')
+        ->assertFailed();
 });

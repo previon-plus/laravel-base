@@ -41,7 +41,7 @@ class BaseCommand extends Command
             $target = base_path($template->getRelativePathname());
 
             File::ensureDirectoryExists(dirname($target));
-            File::copy($template->getPathname(), $target);
+            File::put($target, $this->contents($template));
 
             // Composer may unpack the package without file modes, and the projects track their hooks as 755.
             if (str_starts_with($template->getRelativePathname(), '.husky/')) {
@@ -203,7 +203,41 @@ class BaseCommand extends Command
     {
         $target = base_path($template->getRelativePathname());
 
-        return is_file($target) && file_get_contents($target) === $template->getContents();
+        return is_file($target) && file_get_contents($target) === $this->contents($template);
+    }
+
+    /**
+     * A project that still allows PHP below 8.4 gets the variants/below-php-8.4 version of a file where one exists:
+     * Pint running on 8.4 or later would otherwise write `new Foo()->bar()`, a parse error on 8.3.
+     */
+    private function contents(SplFileInfo $template): string
+    {
+        $variant = dirname(__DIR__, 2).'/variants/below-php-8.4/'.$template->getRelativePathname();
+
+        return is_file($variant) && $this->allowsPhpBelow84() ? (string) file_get_contents($variant) : $template->getContents();
+    }
+
+    /**
+     * Every version the require.php constraint names without < or != is a lower bound. Without a constraint the
+     * project counts as allowing PHP below 8.4, the side on which nothing breaks.
+     */
+    private function allowsPhpBelow84(): bool
+    {
+        $composer = base_path('composer.json');
+        $constraint = is_file($composer) ? (json_decode((string) file_get_contents($composer), true)['require']['php'] ?? null) : null;
+
+        if (! is_string($constraint)) {
+            return true;
+        }
+
+        preg_match_all('/(<=?|!=)?\s*v?(\d+)(?:\.(\d+))?(?:\.[\d*x]+)*/', $constraint, $versions, PREG_SET_ORDER);
+
+        $lowerBounds = array_map(
+            fn (array $version): string => $version[2].'.'.($version[3] ?? '0'),
+            array_filter($versions, fn (array $version): bool => $version[1] === ''),
+        );
+
+        return $lowerBounds === [] || array_filter($lowerBounds, fn (string $version): bool => version_compare($version, '8.4', '<')) !== [];
     }
 
     /**
