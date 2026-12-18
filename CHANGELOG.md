@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2 (2026-12-18)
+
+- `lagoon/wait-for-valkey.sh` waits for the Redis connection Laravel resolves for Horizon, read from the project's configuration and `.env` files. It falls back to `REDIS_HOST` and `REDIS_PORT` only when Laravel cannot tell, and says so on stderr.
+
 ## 0.3.1 (2026-12-18)
 
 - Projects whose `composer.json` allows PHP below 8.4 get a `pint.json` that keeps the parentheses around `new` before a member access, since the shorter form does not parse on PHP 8.3.
