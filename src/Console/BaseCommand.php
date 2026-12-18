@@ -18,6 +18,16 @@ class BaseCommand extends Command
 
     protected $description = 'Write the shared setup files into the project, or check them';
 
+    /**
+     * The worker files, each with the compose services that need it. A project without these services gets none of them.
+     */
+    private const WORKER_FILES = [
+        'lagoon/horizon.dockerfile' => ['horizon'],
+        'lagoon/scheduler.dockerfile' => ['scheduler'],
+        'lagoon/worker-php.ini' => ['horizon', 'scheduler'],
+        'lagoon/wait-for-valkey.sh' => ['horizon', 'scheduler'],
+    ];
+
     public function handle(): int
     {
         return $this->option('check') ? $this->check() : $this->write();
@@ -145,6 +155,8 @@ class BaseCommand extends Command
         return collect($this->templates())
             ->map(fn (SplFileInfo $template): string => $template->getRelativePathname())
             ->filter(fn (string $file): bool => str_starts_with($file, 'lagoon/'))
+            // A dockerfile is no file to copy, and the wait script runs from the source the cli image copies to /app.
+            ->reject(fn (string $file): bool => str_ends_with($file, '.dockerfile') || $file === 'lagoon/wait-for-valkey.sh')
             ->reject(fn (string $file): bool => preg_match('/^\s*COPY\s+(--\S+\s+)*'.preg_quote($file, '/').'\s/m', $copies) === 1)
             ->values()
             ->all();
@@ -205,11 +217,41 @@ class BaseCommand extends Command
     private function templates(): array
     {
         $exclusions = $this->exclusions();
+        $services = $this->composeServices();
 
         return array_values(array_filter(
             $this->allTemplates(),
-            fn (SplFileInfo $template): bool => ! in_array($template->getRelativePathname(), $exclusions, true),
+            fn (SplFileInfo $template): bool => ! in_array($template->getRelativePathname(), $exclusions, true)
+                && $this->isNeeded($template->getRelativePathname(), $services),
         ));
+    }
+
+    /**
+     * @param  list<string>  $services
+     */
+    private function isNeeded(string $file, array $services): bool
+    {
+        return ! array_key_exists($file, self::WORKER_FILES) || array_intersect(self::WORKER_FILES[$file], $services) !== [];
+    }
+
+    /**
+     * The service names, matched as text for the same reason as in composeLacksRevalidation(): a key on its own line,
+     * indented one level below "services:".
+     *
+     * @return list<string>
+     */
+    private function composeServices(): array
+    {
+        $compose = collect(['compose.yml', 'docker-compose.yml'])->map(base_path(...))->first(fn (string $file): bool => is_file($file));
+
+        if ($compose === null || preg_match('/^services:\s*\n((?:[ \t]+.*\n|[ \t]*\n)*)/m', file_get_contents($compose)."\n", $block) !== 1) {
+            return [];
+        }
+
+        preg_match('/^([ \t]+)\S/', $block[1], $indent);
+        preg_match_all('/^'.preg_quote($indent[1] ?? '', '/').'([\w.-]+):\s*$/m', $block[1], $names);
+
+        return $names[1];
     }
 
     /**

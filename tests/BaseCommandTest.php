@@ -136,6 +136,7 @@ it('fails the check when composer.json excludes a file the package does not ship
 function writeDockerfile(string $project, array $copied): void
 {
     $lines = array_map(fn (string $file): string => "COPY {$file} /somewhere/".basename($file), $copied);
+    File::ensureDirectoryExists($project.'/lagoon');
 
     file_put_contents($project.'/lagoon/php.dockerfile', "FROM uselagoon/php-8.5-fpm\n".implode("\n", $lines)."\n");
 }
@@ -151,13 +152,25 @@ it('fails the check for a shared lagoon file no dockerfile copies into an image'
 
 it('passes the check when the dockerfiles copy every shared lagoon file', function (): void {
     $this->artisan('previon:base')->assertSuccessful();
-    writeDockerfile($this->project, ['lagoon/01-entry-point-setup-laravel.sh', 'lagoon/nginx-laravel.conf', 'lagoon/opcache-overrides.ini', 'lagoon/php-overrides.ini']);
+    writeWebImages($this->project);
 
     $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
 });
 
-function writeCompose(string $project, string $environment): void
+function writeWebImages(string $project): void
 {
+    writeDockerfile($project, ['lagoon/01-entry-point-setup-laravel.sh', 'lagoon/nginx-laravel.conf', 'lagoon/opcache-overrides.ini', 'lagoon/php-overrides.ini']);
+}
+
+function writeCompose(string $project, string $environment, array $workers = []): void
+{
+    $workerServices = implode('', array_map(fn (string $worker): string => <<<YAML
+            {$worker}:
+                environment:
+                    <<: *default-environment
+
+        YAML, $workers));
+
     file_put_contents($project.'/compose.yml', <<<YAML
         x-environment:
             &default-environment
@@ -173,6 +186,7 @@ function writeCompose(string $project, string $environment): void
             nginx:
                 environment:
                     <<: *default-environment
+        {$workerServices}
         YAML);
 }
 
@@ -200,4 +214,55 @@ it('fails the check while compose leaves php to cache files for seconds locally'
     $this->artisan('previon:base', ['--check' => true])
         ->expectsOutputToContain('compose.yml: set PHP_OPCACHE_REVALIDATE_FREQ: 0')
         ->assertFailed();
+});
+
+it('writes the worker images and their wait for valkey for a project with workers', function (): void {
+    writeCompose($this->project, '    PHP_OPCACHE_REVALIDATE_FREQ: 0', ['horizon', 'scheduler']);
+    writeWebImages($this->project);
+
+    $this->artisan('previon:base')->assertSuccessful();
+
+    foreach (['lagoon/horizon.dockerfile', 'lagoon/scheduler.dockerfile', 'lagoon/worker-php.ini', 'lagoon/wait-for-valkey.sh'] as $file) {
+        expect(file_get_contents($this->project.'/'.$file))->toBe(file_get_contents(dirname(__DIR__).'/templates/'.$file));
+    }
+});
+
+it('writes only the image of the worker the project runs', function (): void {
+    writeCompose($this->project, '    PHP_OPCACHE_REVALIDATE_FREQ: 0', ['horizon']);
+    writeWebImages($this->project);
+
+    $this->artisan('previon:base')->assertSuccessful();
+
+    expect($this->project.'/lagoon/horizon.dockerfile')->toBeFile()
+        ->and($this->project.'/lagoon/scheduler.dockerfile')->not->toBeFile();
+});
+
+it('leaves the worker files out of a project without workers', function (): void {
+    writeCompose($this->project, '    PHP_OPCACHE_REVALIDATE_FREQ: 0');
+
+    $this->artisan('previon:base')->assertSuccessful();
+
+    foreach (['lagoon/horizon.dockerfile', 'lagoon/scheduler.dockerfile', 'lagoon/worker-php.ini', 'lagoon/wait-for-valkey.sh'] as $file) {
+        expect($this->project.'/'.$file)->not->toBeFile();
+    }
+    $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
+});
+
+it('fails the check for a worker image that drifted', function (): void {
+    writeCompose($this->project, '    PHP_OPCACHE_REVALIDATE_FREQ: 0', ['horizon', 'scheduler']);
+    writeWebImages($this->project);
+    $this->artisan('previon:base')->assertSuccessful();
+    file_put_contents($this->project.'/lagoon/horizon.dockerfile', "CMD [\"php\", \"artisan\", \"horizon\"]\n");
+
+    $this->artisan('previon:base', ['--check' => true])
+        ->expectsOutputToContain('lagoon/horizon.dockerfile')
+        ->assertFailed();
+});
+
+it('passes the check when the shared worker images copy their php.ini', function (): void {
+    writeCompose($this->project, '    PHP_OPCACHE_REVALIDATE_FREQ: 0', ['horizon', 'scheduler']);
+    writeWebImages($this->project);
+
+    $this->artisan('previon:base')->assertSuccessful();
+    $this->artisan('previon:base', ['--check' => true])->assertSuccessful();
 });
